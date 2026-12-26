@@ -6,11 +6,15 @@ follows [Keep a Changelog](https://keepachangelog.com/); milestones map to
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-26
+
 ### Fixed
 
-- `request_role` no longer says `GRANTED` when midPoint opened a request and rejected it at once, for example because a step
-  has no approver, or when the approval cases cannot be read. It says `GRANTED` only when midPoint shows an assignment that
-  was not there before. `request.outcome` has two new values, `rejected` and `unknown`, and the request view shows both.
+- `request_role` says `GRANTED` only when midPoint shows an assignment that
+  was not there before. It used to say so as well when midPoint rejected the
+  request at once, for example because a step has no approver, or when the
+  approval cases could not be read. `request.outcome` has two new values,
+  `rejected` and `unknown`, and the request view shows both.
 
 ## [0.6.1] - 2026-11-06
 
