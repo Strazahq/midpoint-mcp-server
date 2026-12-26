@@ -276,6 +276,42 @@ product-neutral (midPoint + MCP only; no downstream deployment stories).
   Each was fired against midPoint 4.10.3 (throwaway objects deleted). AC:
   `go test ./...` and the four view suites pass; the integration-tagged live
   tests pass against a 4.10 instance.
+- **M12 — midPoint is the judge of a request (2026-10-04, contract
+  draft.12+, D42)**. The owner challenged the `requests.formItems` settings
+  list: midPoint can make the fields differ per person and per role, and policy
+  rules can demand anything. So the server must not re-implement those rules.
+  What was fired on 4.10.3: policy rules and `assign` field restrictions are
+  enforced on a REST request (409 or 403, before any approval case). midPoint's
+  REST API cannot say beforehand which fields a person may fill, and cannot
+  carry the request comment.
+  1. **Refusal reasons** (S29, done): midPoint's `userFriendlyMessage`
+     reaches the view and the assistant. 409 is coded `refused`.
+  2. **Approvers see what was asked** (S30, done): every filled assignment
+     field, labelled, and the comment typed in midPoint's own page (the case's
+     creation event, which the stock Approver role can't read, live).
+  3. **No field settings** (D43, S30, done): `requests.formItems` and
+     `requests.justificationItem` are ignored with a warning. The dialog
+     offers every assignment field of midPoint's schema (choices, lookup
+     tables, lists, numbers), required as the schema says. Not done: the
+     requester's archetype template as a source of "required" marks. It is
+     only a GUI marker, and so far it has been read only in source.
+  4. **Docs** (done): README "Request fields" and docs/authorization.md list
+     the REST limits and the startup reads, and the sample role carries them
+     (live).
+
+  AC: each step fired on eval where midPoint behaviour is involved;
+  `go test ./...` and the four view suites pass; CHANGELOG per step.
+- **M13 — request access preview (2026-10-04, contract draft.14, D44,
+  D45, S31)**. The owner's biggest pain point: offer each person what
+  midPoint's request rules let them request, as midPoint's own page does, over
+  REST and without caching. The engine reads memberships as the person and the
+  roles' `#assign` rules as the service account (narrow read), evaluates
+  selectors through midPoint searches, combines as midPoint's server checks,
+  and names the rules behind every offer. Relations other than member only
+  where a rule names them. Out of scope: midPoint failing to apply an approved
+  request for someone else (midPoint's bug). AC: engine and tool tests, the
+  request-access view suite, and a live parity test on 4.10 comparing every
+  prediction with midPoint's real 204/403.
 - **M7 (sketch) — delegation & deputy**: hand your work items / access to a
   deputy while away (midPoint's `deputy` relation); list/create/revoke
   delegations. Needs live shape verification.

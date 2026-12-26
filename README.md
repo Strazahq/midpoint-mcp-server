@@ -3,7 +3,7 @@
 midpoint-mcp-server connects AI assistants to
 [Evolveum midPoint](https://evolveum.com/midpoint/) through the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It gives an
-assistant 38 tools to look up users, roles and resources, request roles, decide
+assistant 39 tools to look up users, roles and resources, request roles, decide
 approvals, see a manager's team, check what failed recently and, when you allow
 it, change midPoint. Every call
 goes through midPoint's REST API as a real midPoint user, so midPoint's own
@@ -304,15 +304,99 @@ annotated copy with every default.
 | `team.memberRelation` | `default` | The relation local part that marks plain membership, used when searching an org for members. |
 | `team.orgOids`, `team.orgNames` | empty, meaning all orgs | Which of the user's orgs count as their team. A match on either list counts, and names match in any letter case. |
 | `requests.requireRequestable` | `true` | `request_role` refuses roles that midPoint does not flag `requestable`. Without it, a request for such a role would grant it outright, because midPoint opens an approval case only where a policy matches. |
-| `requests.formItems` | empty, meaning no form | Ordered qualified names, written `{namespace}localName`, of single-valued assignment extension items that `request_role` offers as form fields. Supported types are `string`, `boolean`, `int`, `date` and `dateTime`. |
-| `requests.justificationItem` | unset | The qualified name of the assignment extension item that holds a requester's reason. `list_work_items` and `get_case` then show that reason. |
 
-The server reads the definitions of `requests.formItems` once at startup, as its own
-account and without impersonation, from `GET /ws/rest/schemas` and `GET /ws/schema`.
-That account then needs model read on `SchemaType` plus `rest-3#getExtensionSchema`
-and `model-3#getExtensionSchema`. Restart the server after a schema change. An item
-that is missing, multi-valued or of an unsupported type is skipped with a warning. A
-duplicate local name or a failed schema read stops startup.
+### Request fields
+
+There are no field settings. A request offers every field midPoint's own
+Request access page would: the assignment extension items of midPoint's schema.
+The server reads them once at startup, as its own account and without
+impersonation, from `GET /ws/rest/schemas` and `GET /ws/schema`, together with
+the lookup tables their choice lists name. It needs model read on `SchemaType`
+and `LookupTableType`, `model-3#getExtensionSchema`, and the REST actions
+`getObjects` and `getExtensionSchema`; `examples/role-mcp-rs-service.xml` has
+them. Without them the server starts with a warning and requests carry no
+fields. Restart the server after a schema change.
+
+- **Types.** Text, yes/no, whole and decimal numbers, dates, dates with a time,
+  choice lists (an enumeration or a lookup table), and fields with several
+  values. A reference or a structured value can't be filled here; the dialog
+  says midPoint's own page also asks for it.
+- **Required.** The schema's `minOccurs` marks a field required, as on
+  midPoint's page. midPoint itself doesn't check it, so the server does.
+- **Who must fill what is midPoint's call.** midPoint checks a request against
+  the person's authorizations and its policy rules on Send, the same as for
+  its own page. When it refuses, the person sees midPoint's reason, such as a
+  policy rule's own message.
+- **Approvers** see every field a request carries, labelled, and the comment
+  typed in midPoint's own page when midPoint lets them read the case's events.
+
+What midPoint's REST API can't do, so this server doesn't either: tell which
+fields a particular person may fill before Send, offer a relation other than
+member, preview conflicting roles before Send, or carry the comment of
+midPoint's own Request access page. midPoint still enforces all of these on
+Send.
+
+`requests.formItems` and `requests.justificationItem` from 0.5 are ignored, with
+a warning.
+
+### The request access preview
+
+midPoint can let each person request different roles, for different people,
+with different relations and fields. Its own Request access page asks midPoint
+internally; REST can't ask. So the server works it out from the same source:
+the request rules (`#assign` authorizations) of the roles the person holds.
+
+1. It reads the person's record, as the person, for their memberships.
+2. It reads those roles' rules **as the server's own account**, which needs one
+   narrow read: `name`, `displayName`, `authorization`, `lifecycleState`,
+   `activation` and `delegable` of roles, orgs, services and archetypes
+   (`examples/role-mcp-rs-service.xml`, "read-request-rules"). Definitions,
+   not people's data. Nothing is cached.
+3. It asks midPoint, as the person, which roles and people each rule names.
+4. It offers a role when a rule allows it and none denies it, and names those
+   rules ("End user › assign-requestable-roles"), so anyone can check the
+   offer against midPoint's configuration.
+
+Relations other than member are offered only where a rule names them; a rule
+without a relation means member here, as on midPoint's page, although
+midPoint's server would accept any. Where the server can't evaluate a rule
+exactly (a script in a filter, an unusual selector), it shows more and says
+so; midPoint decides on submit, as always. Without the grant, or in personal
+mode, the dialog lists the roles flagged requestable, as before.
+
+## Know the limits and risks
+
+- **People can see more here than in midPoint's own pages.** The server is a
+  REST client. It shows what midPoint's model and REST permissions allow, and
+  nothing that only midPoint's pages apply. If a deployment hides an item or a
+  panel only in the GUI, for example with UI authorizations
+  (`authorization-ui-3`), `adminGuiConfiguration` visibility, or Request access
+  settings, while the person may still read it through the model, this server
+  shows it. Any other REST client can read it too. Hiding something in the GUI
+  is not a security boundary. To keep something from a person, take away the
+  model permission.
+- **midPoint is the only enforcer.** The server never grants anything itself.
+  Every change is a plain REST request as the person, and midPoint applies that
+  person's authorizations and its policy rules. A view can therefore offer
+  something midPoint then refuses. When it does, the person sees midPoint's
+  reason.
+- **REST can't do everything midPoint's own Request access page does.** It
+  can't say beforehand which fields a person may fill. It can't preview
+  conflicting roles, and it can't carry the request comment. See
+  [Request fields](#request-fields).
+- **The server checks required request fields; midPoint doesn't.** midPoint
+  leaves required assignment fields unchecked on the server. A REST client
+  other than this one can leave them empty.
+- **In shared mode the service account is the blast radius.** Anyone holding
+  its credentials can act as every person inside its `#proxy` scope. Keep that
+  scope narrow, and keep the account's own rights to what
+  [docs/authorization.md](docs/authorization.md) lists.
+- **Text from midPoint is written by other people.** Descriptions, comments,
+  request fields and midPoint's refusal messages reach the assistant marked as
+  untrusted, but a model can still be swayed by them. Leave writes off
+  (`MIDPOINT_MCP_ALLOW_WRITES` unset) unless people confirm each write in their
+  assistant app, which MCP hosts ask for by default.
+- **midPoint 4.10 only**, see [midPoint versions](#midpoint-versions).
 
 ## Connect a client or run it in a container
 
@@ -448,7 +532,7 @@ views get four interactive screens, embedded in the binary.
 | View | Resource | Opened by |
 | --- | --- | --- |
 | Approval inbox: open work items assigned to you, with context, to approve or reject | `ui://midpoint/approval-inbox` | `list_work_items`, `decide_work_item` |
-| Get access: requestable roles for you or a direct report, with a request button | `ui://midpoint/request-access` | `list_requestable_roles`, `request_role` |
+| Get access: the roles your midPoint request rules let you request, for you or someone you may request for, with a request button | `ui://midpoint/request-access` | `list_requestable_roles`, `request_role`, `list_request_targets` |
 | My requests: the approval cases you started, where each stands, and withdrawing one | `ui://midpoint/my-requests` | `list_my_requests`, `get_case`, `cancel_request` |
 | My team's access: your team and each person's access, and removing a direct report's role | `ui://midpoint/access-review` | `list_my_team`, `get_user_assignments`, `unassign_role` |
 
@@ -494,8 +578,9 @@ results by default and at most 100.
 
 | Tool | What it does |
 | --- | --- |
-| `list_requestable_roles` | Lists the roles flagged `requestable` that the caller may see. `forUser` lists what a report could get but does not hold yet. `query` filters by name, display name or description, up to 100 characters. |
-| `request_role` | Requests a role for the caller or a report, with optional `validFrom`, `validTo` and form `fields`. By default it refuses roles not flagged `requestable`. The result says `GRANTED` only when midPoint shows the role on the person after the request. It says that the request waits, that midPoint rejected it at once, or that the result is not known yet. Write gate. |
+| `list_requestable_roles` | Lists the roles the caller may request, for themselves or with `forUser` for someone else: from midPoint's request rules for the caller, each with its relations, fields, dates and the rules that allow it; or, without the rules, the roles flagged `requestable`. Roles the person already holds are left out. `query` filters by name or display name, up to 100 characters. |
+| `list_request_targets` | Lists whom the caller may request for, according to their midPoint request rules, each with the rules that allow it. |
+| `request_role` | Requests a role for the caller or someone else, with optional `relation`, `validFrom`, `validTo` and form `fields`. It refuses a role or relation the caller's midPoint request rules don't offer (a relation other than member only where a rule names it); without the rules, roles not flagged `requestable`. The result says `GRANTED` only when midPoint shows the role on the person after the request. It says that the request waits, that midPoint rejected it at once, or that the result is not known yet. Write gate. |
 | `list_my_requests` | Lists the approval cases the caller started. |
 | `cancel_request` | Withdraws the caller's own open request, after checking its requester and state. midPoint must allow the caller to cancel the case. Write gate. |
 | `list_work_items` | Lists the caller's approval inbox, including requests offered to a group the caller belongs to (`offered`, `offeredTo`). |

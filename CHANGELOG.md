@@ -12,8 +12,80 @@ follows [Keep a Changelog](https://keepachangelog.com/); milestones map to
   has no approver, or when the approval cases cannot be read. It says `GRANTED` only when midPoint shows an assignment that
   was not there before. `request.outcome` has two new values, `rejected` and `unknown`, and the request view shows both.
 
+## [0.6.1] - 2026-11-06
+
+### Fixed
+
+- The output schema of the 15 gated write tools typed `body` as the boolean
+  schema `true`. The MCP schema types each property as an object, and clients
+  on the TypeScript SDK, Glama's inspector among them, refused the whole tool
+  list. `body` now has a schema object with a description, and a test checks
+  every property schema of every tool.
+
+## [0.6.0] - 2026-10-04
+
+### Added
+
+- The request dialog offers what midPoint's request rules let each person
+  request (D44, D45, S31): which roles, for whom, as which relation, with
+  which fields and dates, each with the rules that allow it ("End user ›
+  assign-requestable-roles"). The server reads the person's roles' `#assign`
+  authorizations as its own account, asks midPoint which roles and people
+  each rule names, and combines them as midPoint's server checks; midPoint
+  still decides on submit. Relations other than member only where a rule
+  names them. New tool `list_request_targets`; `request_role` takes
+  `relation`. Without the new narrow read for the service account
+  (`examples/role-mcp-rs-service.xml`, verified on 4.10.3), or in personal
+  mode, the dialog lists the roles flagged requestable, as before.
+- When midPoint refuses a change, the person sees midPoint's reason (D42,
+  S29). Examples are a policy rule's own message ("Requests for this role need
+  a justification") and a missing permission. midPoint enforces these rules on
+  REST requests just as its GUI does (fired on 4.10.3), but the server used to
+  drop its answer and show only "unexpected status 409".
+  - The error payload gains `reason`. The views show it under the error
+    sentence and announce it with the sentence.
+  - The error's text gains one untrusted line with what midPoint said.
+  - HTTP 409 now has its own code, `refused` ("midPoint refused this.").
+  - The answers are recorded from midPoint 4.10.3 with neutral names.
+- Approvers see what a request carried (D43, S30), in the inbox, in My
+  requests and in the assistant's text:
+  - every field the request carries, labelled as midPoint's schema labels it;
+  - the comment the requester typed in midPoint's own Request access page.
+    midPoint keeps it on the case's creation event, which midPoint's stock
+    Approver role can't read (fired on 4.10.3), so midPoint's own work item
+    page doesn't show it either. `docs/authorization.md` says how to grant it.
+
+  `get_user_assignments` also gives an assignment's `requestComment`.
+- The README has a "Know the limits and risks" section. Its first point:
+  people can see more through this server than in midPoint's own pages,
+  because hiding something only in the GUI isn't a security boundary.
+
 ### Changed
 
+- Request fields come from midPoint's schema, not from the server's settings
+  (D43, S30). At startup the server reads every assignment extension item, as
+  midPoint's own Request access page offers them:
+  - choice lists from an enumeration or a lookup table, fields with several
+    values, and whole and decimal numbers;
+  - required marks from the schema;
+  - items hidden from people (display hint `hidden`, operational, read-only)
+    left out;
+  - a reference or structured field named as one only midPoint's own page can
+    fill.
+
+  midPoint decides on Send who must fill what (D42). A checkbox is no longer
+  marked required, because it always sends yes or no. A schema the server
+  can't read leaves no fields and only a warning; before, startup failed.
+  `examples/role-mcp-rs-service.xml` gains the reads (verified on 4.10.3).
+- **Breaking:** `requests.formItems` and `requests.justificationItem` are
+  ignored, with a startup warning. The changes behind it:
+  - `server.requestReason` and the "No reason given" line are removed;
+  - `justification` on work items and cases becomes `requestDetails` and
+    `requesterComment`;
+  - `FormItem` loses `multiline` and `justification`, and gains `multiple`
+    and `options`.
+- The text marks a request field as `field "<label>"` instead of
+  `justification`.
 - `docs/authorization.md` suggests granting the Withdraw rule through a role
   induced by archetypes, and says to import the role first; importing the
   archetypes first gives a harmless HTTP 240 dangling-reference warning.
@@ -31,6 +103,30 @@ follows [Keep a Changelog](https://keepachangelog.com/); milestones map to
   seventh scenario shows a manager requesting access for a team member.
 - The demo opens at computer width (860 px). On a phone the column still fits the
   screen. A size chosen on an earlier visit no longer overrides the default.
+- The demo's Get access scenarios show midPoint's request rules (D44, D45):
+  "Request for" from the rules, "Why you can request this" on each role, and
+  an eighth scenario in which Jane Doe asks for Release manager as its
+  approver, the one relation her rule names. Bob Stone's catalog and Jane's
+  request for Bob now come from the rules recordings. One new recording:
+  Jane's own managers (none).
+
+### Fixed
+
+- My requests listed every request twice, once as "an item you can't see in
+  midPoint" (found live on 4.10.3; the search was the same since 0.1.0).
+  midPoint files a request as an "operation request" case with an approval
+  case under it, and both name the requester. The search now leaves out the
+  operation requests, so each request is listed once, as its approval case
+  with the role, the approvers and the history. Withdrawing it closes the
+  whole request, as before.
+- A request the request rules don't offer was refused as "not flagged
+  requestable", though the role may be flagged requestable. It now says "is
+  not offered for <person> by midPoint's request rules"; contract 6.8 gains
+  `is not offered` as a second text match for `not-requestable`.
+- `list_requestable_roles` with `query` failed with HTTP 500 on midPoint
+  4.10.3: the repository can't search role descriptions ("Missing item mapping
+  for 'description'"). The search now covers name and display name. This came
+  to light through the refusal reasons above.
 
 ## [0.5.0] - 2026-10-04
 
