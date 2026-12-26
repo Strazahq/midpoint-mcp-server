@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/strazahq/midpoint-mcp-server/internal/midpoint"
@@ -136,6 +137,7 @@ func requestRole(ctx context.Context, client *midpoint.Client, allowWrites bool,
 		return res, requestRoleOutput{writeOutput: out, Request: req}, nil
 	}
 
+	before := readRequestState(ctx, client, target, in.RoleOID)
 	applied, err := client.Apply(ctx, plan)
 	if err != nil {
 		return nil, requestRoleOutput{}, err
@@ -147,24 +149,123 @@ func requestRole(ctx context.Context, client *midpoint.Client, allowWrites bool,
 		Endpoint: plan.Endpoint(),
 		Body:     plan.Body,
 	}}
-	// Best-effort: surface the approval case, if policy created one. This is
-	// robust to whether midPoint signals approval via status code.
-	if caseOID := client.FindRequestCase(ctx, target, in.RoleOID); caseOID != "" {
-		out.Request.Outcome = "pending-approval"
-		out.Request.CaseOID = caseOID
+	who, what := personLabel(user), thingLabel(role)
+	after, outcome, caseOID := awaitRequestOutcome(ctx, client, target, in.RoleOID, before)
+	out.Request.Outcome, out.Request.CaseOID = outcome, caseOID
+	caseLine := ""
+	if caseOID != "" {
+		caseLine = "\nCase: " + caseOID
+	}
+	var says string
+	switch outcome {
+	case outcomePending:
 		if detail, err := client.GetCase(ctx, caseOID); err == nil {
 			out.Request.Approvers = detail.NextApprovers
 		}
 		out.Result = "pending approval; caseOid=" + caseOID
-		return text(fmt.Sprintf("Requested role %s for %s; it is waiting for approval.\nCase: %s\n%s", thingLabel(role), personLabel(user), caseOID, requestLine(plan))), out, nil
+		says = fmt.Sprintf("Requested role %s for %s; it is waiting for approval.%s", what, who, caseLine)
+	case outcomeGranted:
+		// The caller asked to request access and instead received it, so this
+		// says it plainly.
+		out.Result = fmt.Sprintf("GRANTED directly, midPoint shows the assignment (status=%d)", applied.StatusCode)
+		says = fmt.Sprintf("Role %s was GRANTED to %s immediately: midPoint applied the assignment, and nobody has to approve it.%s", what, who, caseLine)
+	case outcomeRejected:
+		out.Result = "rejected; caseOid=" + caseOID
+		says = fmt.Sprintf("Role %s was NOT granted to %s: midPoint opened an approval case and closed it at once as rejected. get_case shows its steps.%s", what, who, caseLine)
+	default:
+		out.Result = fmt.Sprintf("unknown; midPoint took the request (status=%d) and shows neither the role nor a decision", applied.StatusCode)
+		why := "midPoint shows neither the role on the person nor a request that waits"
+		if after.casesErr != nil {
+			why = fmt.Sprintf("the server could not read the approval cases (%v)", after.casesErr)
+		}
+		says = fmt.Sprintf("midPoint took the request for role %s for %s, but its result is not known: %s. Do not tell the person that they have the role. "+
+			"Look at list_my_requests before you ask again.%s", what, who, why, caseLine)
 	}
-	// No case means midPoint applied the assignment then and there. Say so
-	// plainly: the caller asked to request access and instead received it,
-	// and a hedge like "likely executed directly" leaves that ambiguous.
-	out.Request.Outcome = "granted"
-	out.Result = fmt.Sprintf("GRANTED directly — no approval case was created (status=%d)", applied.StatusCode)
-	return text(fmt.Sprintf("Role %s was GRANTED to %s immediately: midPoint applied the assignment and no "+
-		"approval policy matched, so this was not a request.\n%s (status=%d)", thingLabel(role), personLabel(user), requestLine(plan), applied.StatusCode)), out, nil
+	return text(says + "\n" + requestLine(plan) + fmt.Sprintf(" (status=%d)", applied.StatusCode)), out, nil
+}
+
+// The outcomes of a request that was sent, as request.outcome names them.
+const (
+	outcomePending  = "pending-approval"
+	outcomeGranted  = "granted"
+	outcomeRejected = "rejected"
+	outcomeUnknown  = "unknown"
+)
+
+// requestState is what midPoint shows of one role for one user: the approval
+// cases that request it, and how many direct assignments of it there are. An
+// error says that the part could not be read.
+type requestState struct {
+	cases       []midpoint.CaseSummary
+	casesErr    error
+	assigned    int
+	assignedErr error
+}
+
+func readRequestState(ctx context.Context, client *midpoint.Client, userOID, roleOID string) requestState {
+	var s requestState
+	s.cases, s.casesErr = client.RequestCases(ctx, userOID, roleOID)
+	s.assigned, s.assignedErr = client.DirectAssignments(ctx, userOID, roleOID)
+	return s
+}
+
+// outcomeSince answers what became of a request sent after before was read,
+// with the case that says so. Only an assignment that was not there before is
+// a grant, because midPoint can close a case at once without one, and a
+// person can hold the role already.
+func (s requestState) outcomeSince(before requestState) (outcome, caseOID string) {
+	known := map[string]bool{}
+	for _, c := range before.cases {
+		known[c.OID] = true
+	}
+	var open, closed *midpoint.CaseSummary
+	for i, c := range s.cases {
+		isNew := before.casesErr == nil && !known[c.OID]
+		switch {
+		case c.State == "open" && (open == nil || isNew):
+			open = &s.cases[i]
+		case c.State != "open" && isNew:
+			closed = &s.cases[i]
+		}
+	}
+	came := s.assignedErr == nil && before.assignedErr == nil && s.assigned > before.assigned
+	switch {
+	case open != nil && (!known[open.OID] || !came && closed == nil):
+		return outcomePending, open.OID
+	case came && closed != nil:
+		return outcomeGranted, closed.OID
+	case came:
+		return outcomeGranted, ""
+	case closed != nil && closed.Outcome == "reject":
+		return outcomeRejected, closed.OID
+	case closed != nil:
+		return outcomeUnknown, closed.OID
+	}
+	return outcomeUnknown, ""
+}
+
+// requestTries and requestWait bound how long request_role waits for midPoint
+// to show what became of a request, because it can open the case a moment
+// after it answers the write.
+const requestTries = 4
+
+var requestWait = 500 * time.Millisecond
+
+// awaitRequestOutcome reads midPoint until it shows an outcome, at most
+// requestTries times. A read that is refused is not tried again.
+func awaitRequestOutcome(ctx context.Context, client *midpoint.Client, userOID, roleOID string, before requestState) (requestState, string, string) {
+	for try := 1; ; try++ {
+		s := readRequestState(ctx, client, userOID, roleOID)
+		outcome, caseOID := s.outcomeSince(before)
+		if outcome != outcomeUnknown || s.casesErr != nil || try == requestTries {
+			return s, outcome, caseOID
+		}
+		select {
+		case <-ctx.Done():
+			return s, outcome, caseOID
+		case <-time.After(requestWait):
+		}
+	}
 }
 
 // --- list_my_requests ---
@@ -423,7 +524,7 @@ func caseStateText(s string) string {
 type requestOutcome struct {
 	Role      midpoint.ObjectRef   `json:"role"`
 	User      midpoint.ObjectRef   `json:"user"`
-	Outcome   string               `json:"outcome"`
+	Outcome   string               `json:"outcome" jsonschema:"pending-approval, granted, rejected, unknown or preview; unknown means that midPoint took the request and shows no result yet"`
 	CaseOID   string               `json:"caseOid,omitempty"`
 	Approvers []midpoint.ObjectRef `json:"approvers"`
 	Validity  *midpoint.Validity   `json:"validity,omitempty"`

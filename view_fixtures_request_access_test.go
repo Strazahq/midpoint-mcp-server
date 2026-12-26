@@ -69,6 +69,24 @@ func requestAccessSession(t *testing.T, manager, form, writes, granted bool) (*m
 			w.WriteHeader(202)
 			return
 		}
+		if granted && len(calls) > 0 && r.URL.Path == "/ws/rest/users/"+self {
+			// midPoint applied the assignment, so the person holds the role.
+			rec := httptest.NewRecorder()
+			mp.serve(rec, r)
+			var u struct {
+				User map[string]any `json:"user"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+				t.Errorf("the recorded user: %v", err)
+			}
+			held, _ := u.User["assignment"].([]any)
+			if one, ok := u.User["assignment"].(map[string]any); ok {
+				held = []any{one}
+			}
+			u.User["assignment"] = append(held, map[string]any{"@id": 990, "targetRef": map[string]any{"oid": fxDbAdmin, "type": "c:RoleType"}})
+			_ = json.NewEncoder(w).Encode(u)
+			return
+		}
 		mp.serve(w, r)
 	}))
 	t.Cleanup(srv.Close)

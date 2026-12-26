@@ -6,6 +6,12 @@ follows [Keep a Changelog](https://keepachangelog.com/); milestones map to
 
 ## [Unreleased]
 
+### Fixed
+
+- `request_role` no longer says `GRANTED` when midPoint opened a request and rejected it at once, for example because a step
+  has no approver, or when the approval cases cannot be read. It says `GRANTED` only when midPoint shows an assignment that
+  was not there before. `request.outcome` has two new values, `rejected` and `unknown`, and the request view shows both.
+
 ### Changed
 
 - `docs/authorization.md` suggests granting the Withdraw rule through a role

@@ -535,6 +535,8 @@ const CAT = {
   "requestAccess.outcome.pending": "Request sent. It's waiting for approval.",
   "requestAccess.outcome.pendingWith": "Request sent. It's waiting for approval by {names}.",
   "requestAccess.outcome.granted": "{role} was granted to {user} right away: no approval was required.",
+  "requestAccess.outcome.rejected": "midPoint rejected the request for {role}. {user} did not get it.",
+  "requestAccess.outcome.unknown": "Request sent, but midPoint does not show a result yet. Look at your requests before you ask again.",
   "validity.permanent": "No end date",
   "validity.until": "Until {date}",
   "validity.from": "From {date}",
@@ -1063,20 +1065,22 @@ function normList(sc){
 }
 function normRequest(sc){
  const r=isObj(sc)?sc.request:null;
- if(!isObj(r)||sc.tool!=='request_role'||!['pending-approval','granted','preview'].includes(r.outcome)||!isObj(r.role)||!isObj(r.user))return null;
+ if(!isObj(r)||sc.tool!=='request_role'||!['pending-approval','granted','rejected','unknown','preview'].includes(r.outcome)||!isObj(r.role)||!isObj(r.user))return null;
  return {role:ref(r.role),user:ref(r.user),outcome:r.outcome,caseOid:str(r.caseOid),approvers:arr(r.approvers).filter(isObj).map(ref),validity:normValidity(r.validity),
  dryRun:sc.dryRun===true,summary:str(sc.summary),method:str(sc.method),endpoint:str(sc.endpoint),body:sc.body,acting:normActing(sc.acting),server:normServer(sc.server)};
 }
 function outcomeOf(d){
  if(d.outcome==='preview'||d.dryRun)return {preview:d};
  if(d.outcome==='granted')return {requested:true,tone:'warning',key:'requestAccess.outcome.granted',p:{role:dispName(d.role),user:dispName(d.user)},data:d};
+ if(d.outcome==='rejected')return {tone:'warning',key:'requestAccess.outcome.rejected',p:{role:dispName(d.role),user:dispName(d.user)},data:d};
+ if(d.outcome==='unknown')return {requested:true,tone:'warning',key:'requestAccess.outcome.unknown',track:true,data:d};
  return {requested:true,key:d.approvers.length?'requestAccess.outcome.pendingWith':'requestAccess.outcome.pending',p:{names:names(d.approvers)},track:true,data:d};
 }
 function summaryRows(role,user,validity){return h('dl',{class:'mp-facts'},h('dt',null,t('confirm.row.role')),h('dd',null,badge(role,{size:'sm'})),h('dt',null,t('confirm.row.for')),h('dd',null,badge(user,{size:'sm'})),h('dt',null,t('confirm.row.validity')),h('dd',{'data-validity-summary':''},validity));}
 function requestNotice(row,k){
  const node=rowOutcome(k,row);
  if(row.preview)node.append(summaryRows(row.preview.role,row.preview.user,requestValidity(row.preview.validity)));
- if(row.data)node.append(line(icon('hourglass'),requestValidity(row.data.validity)));
+ if(row.data&&row.data.outcome!=='rejected')node.append(line(icon('hourglass'),requestValidity(row.data.validity)));
  if(row.track&&isObj(S.caps.message))node.append(h('div',{class:'mp-actions'},h('button',{type:'button',class:'mp-btn mp-btn--ghost','data-k':'track',onclick:()=>request('ui/message',{role:'user',content:[{type:'text',text:ts('requestAccess.handoff.showMyRequests')}]})},t('requestAccess.action.showMyRequests'))));
  if(row.followup)node.append(row.followup.slot?slotPanel(row.followup.slot):errorBlock(row.followup.error,'case',false));
  return node;

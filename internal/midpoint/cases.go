@@ -328,21 +328,44 @@ func (c *Client) ListWorkItems(ctx context.Context, limit int) (InboxResult, err
 	return res, nil
 }
 
-// FindRequestCase best-effort finds the newest open case requesting roleOID for
-// userOID, used to surface the case created by request_role. Returns "" if none
-// is found or on any error.
-func (c *Client) FindRequestCase(ctx context.Context, userOID, roleOID string) string {
-	filter := fmt.Sprintf(`objectRef matches (oid = %s) and targetRef matches (oid = %s) and state = "open"`,
+// RequestCases returns the approval cases, open or closed, that request
+// roleOID for userOID, in the order midPoint answers them.
+func (c *Client) RequestCases(ctx context.Context, userOID, roleOID string) ([]CaseSummary, error) {
+	filter := fmt.Sprintf(`objectRef matches (oid = %s) and targetRef matches (oid = %s)`,
 		quoteQueryString(userOID), quoteQueryString(roleOID))
-	raws, err := c.searchRaw(ctx, collCases, filter, 5)
-	if err != nil || len(raws) == 0 {
-		return ""
+	raws, err := c.searchRaw(ctx, collCases, filter, maxLimit)
+	if err != nil {
+		return nil, err
 	}
-	var cj caseJSON
-	if json.Unmarshal(raws[0], &cj) != nil {
-		return ""
+	out := make([]CaseSummary, 0, len(raws))
+	for _, raw := range raws {
+		var cj caseJSON
+		if err := json.Unmarshal(raw, &cj); err != nil {
+			return nil, fmt.Errorf("decoding case: %w", err)
+		}
+		out = append(out, cj.summary())
 	}
-	return cj.OID
+	return out, nil
+}
+
+// DirectAssignments returns how many direct assignments of targetOID midPoint
+// shows on userOID, active or not.
+func (c *Client) DirectAssignments(ctx context.Context, userOID, targetOID string) (int, error) {
+	var u userJSON
+	if err := c.getObject(ctx, collUsers, userOID, false, &u); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, raw := range u.Assignment {
+		var a assignmentJSON
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return 0, fmt.Errorf("decoding assignment: %w", err)
+		}
+		if ref := a.target(); ref != nil && ref.OID == targetOID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // PlanRequestRole builds a self-service role request: an assignment-add delta on

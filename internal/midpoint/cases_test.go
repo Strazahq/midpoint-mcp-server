@@ -228,11 +228,11 @@ func TestPlanCompleteWorkItemValidates(t *testing.T) {
 	}
 }
 
-func TestFindRequestCase(t *testing.T) {
+func TestRequestCases(t *testing.T) {
 	c, reqs := newCasesClient(t)
-	oid := c.FindRequestCase(context.Background(), "u-jane", "role-su")
-	if oid != "case-1" {
-		t.Errorf("FindRequestCase = %q, want case-1", oid)
+	cases, err := c.RequestCases(context.Background(), "u-jane", "role-su")
+	if err != nil || len(cases) == 0 || cases[0].OID != "case-1" || cases[0].State != "open" {
+		t.Errorf("RequestCases = %+v, %v, want the open case-1", cases, err)
 	}
 	var sr searchRequest
 	_ = json.Unmarshal([]byte(lastRequest(t, reqs).body), &sr)

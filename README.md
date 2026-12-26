@@ -495,7 +495,7 @@ results by default and at most 100.
 | Tool | What it does |
 | --- | --- |
 | `list_requestable_roles` | Lists the roles flagged `requestable` that the caller may see. `forUser` lists what a report could get but does not hold yet. `query` filters by name, display name or description, up to 100 characters. |
-| `request_role` | Requests a role for the caller or a report, with optional `validFrom`, `validTo` and form `fields`. By default it refuses roles not flagged `requestable`. The result says `GRANTED` when no approval policy matched and midPoint applied the role at once. Write gate. |
+| `request_role` | Requests a role for the caller or a report, with optional `validFrom`, `validTo` and form `fields`. By default it refuses roles not flagged `requestable`. The result says `GRANTED` only when midPoint shows the role on the person after the request. It says that the request waits, that midPoint rejected it at once, or that the result is not known yet. Write gate. |
 | `list_my_requests` | Lists the approval cases the caller started. |
 | `cancel_request` | Withdraws the caller's own open request, after checking its requester and state. midPoint must allow the caller to cancel the case. Write gate. |
 | `list_work_items` | Lists the caller's approval inbox, including requests offered to a group the caller belongs to (`offered`, `offeredTo`). |

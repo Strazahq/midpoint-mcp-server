@@ -151,7 +151,15 @@ func TestIntegrationApprovalRoundTrip(t *testing.T) {
 	// The case is created asynchronously; poll briefly.
 	var caseOID string
 	for i := 0; i < 15 && caseOID == ""; i++ {
-		caseOID = c.FindRequestCase(ctx, userOID, roleOID)
+		cases, err := c.RequestCases(ctx, userOID, roleOID)
+		if err != nil {
+			t.Fatalf("RequestCases: %v", err)
+		}
+		for _, cs := range cases {
+			if cs.State == "open" {
+				caseOID = cs.OID
+			}
+		}
 		if caseOID == "" {
 			time.Sleep(time.Second)
 		}

@@ -2384,8 +2384,8 @@ D5, D6, D7 and D8.
 | --- | --- | --- | --- |
 | `request.role` | `ObjectRef` | yes | the requested role |
 | `request.user` | `ObjectRef` | yes | the requestee |
-| `request.outcome` | `"pending-approval"`, `"granted"` or `"preview"` | yes | a case was found (`FindRequestCase`), no case (granted immediately), or dry run |
-| `request.caseOid` | string | no | when pending |
+| `request.outcome` | `"pending-approval"`, `"granted"`, `"rejected"`, `"unknown"` or `"preview"` | yes | a case of this request waits, midPoint shows an assignment that was not there before the write, the case was closed at once as rejected, midPoint shows neither within 2 seconds or its cases cannot be read, or dry run |
+| `request.caseOid` | string | no | the case of this request, when there is one |
 | `request.approvers` | `ObjectRef[]` | yes | assignees of the new case's open work items, read back best-effort; `[]` otherwise |
 | `request.validity` | `Validity` | no | echo of the validity sent; absent means no end date |
 | `request.fields` | object | no | echo of the form values sent (the caller's own input) |
@@ -2517,6 +2517,8 @@ person may read the system configuration **[live]** (D9). The server settings
 | `pending-approval` with approvers | `requestAccess.outcome.pendingWith` (success style), and the track button |
 | `pending-approval` without approvers | `requestAccess.outcome.pending`, and the track button |
 | `granted` | `requestAccess.outcome.granted` (warning style: midPoint granted it at once; no approval policy matched) |
+| `rejected` | `requestAccess.outcome.rejected` (warning style; the Request button stays) |
+| `unknown` | `requestAccess.outcome.unknown` (warning style), and the track button |
 | `preview` | dry-run outcome |
 
 The track button `requestAccess.action.showMyRequests` ("Track this request")
@@ -2580,7 +2582,7 @@ otherwise).
 - [ ] With a configured form, every listed item renders by type, required items cannot be left empty, the justification item is a multi-line text area, and only listed items are sent in `fields`; without a form there are no form fields.
 - [ ] `error.invalidField`, `error.invalidValidity` and `error.notRequestable` are shown when the server refuses; after the first two, reopening the dialog restores its inputs, and after `error.invalidField` the named item is marked and focused.
 - [ ] An empty start date means today; an empty end date for custom dates shows `requestAccess.validity.errorTo`; the "Valid" row shows a dash while the choice is invalid.
-- [ ] `pending-approval`, `granted` and `preview` each render their own outcome notice; `granted` is visibly different from a successful request; "Track this request" appears only with `hostCapabilities.message`.
+- [ ] `pending-approval`, `granted`, `rejected`, `unknown` and `preview` each render their own outcome notice; `granted` is visibly different from a successful request; "Track this request" appears only with `hostCapabilities.message`.
 - [ ] Role rows show no kind label and clamp the description to 2 lines; the dialog's access row uses the requested-access phrase.
 - [ ] `limitReached` shows `requestAccess.limitReached`.
 - [ ] Shared criteria.
@@ -3554,6 +3556,8 @@ Draft.8 removed the `type.*` kind words (D31, D28).
 | `requestAccess.outcome.pending` | Request sent. It's waiting for approval. |
 | `requestAccess.outcome.pendingWith` | Request sent. It's waiting for approval by {names}. |
 | `requestAccess.outcome.granted` | {role} was granted to {user} right away: no approval was required. |
+| `requestAccess.outcome.rejected` | midPoint rejected the request for {role}. {user} did not get it. |
+| `requestAccess.outcome.unknown` | Request sent, but midPoint does not show a result yet. Look at your requests before you ask again. |
 
 ### 10.13 My requests
 
