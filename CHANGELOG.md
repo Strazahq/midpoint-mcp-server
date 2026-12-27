@@ -6,6 +6,16 @@ follows [Keep a Changelog](https://keepachangelog.com/); milestones map to
 
 ## [Unreleased]
 
+### Added
+
+- midPoint 4.11 is supported. All 39 tools and the live tests passed on
+  4.11.0; `docs/midpoint-versions.md` lists what was checked.
+
+### Changed
+
+- The README is a short overview now. Its details moved to pages under
+  `docs/`, with an index in `docs/README.md`.
+
 ## [0.6.2] - 2026-12-26
 
 ### Fixed
